@@ -30,6 +30,7 @@ const ASCII_LOWER_I: u8 = b'i';
 #[derive(Debug, PartialEq, Eq, Clone, Copy, Hash)]
 pub struct Square {
     inner: u8,
+    size: u8,
 }
 
 impl Square {
@@ -37,17 +38,34 @@ impl Square {
     ///
     /// `file` can take a value from 0('1') to 8('9'), while `rank` is from 0('a') to 9('i').
     pub fn new(file: u8, rank: u8) -> Option<Self> {
-        if file > 8 || rank > 8 {
+        Self::new_sized(file, rank, 9)
+    }
+
+    pub fn new_mini(file: u8, rank: u8) -> Option<Self> {
+        Self::new_sized(file, rank, 5)
+    }
+
+    fn new_sized(file: u8, rank: u8, size: u8) -> Option<Self> {
+        if file >= size || rank >= size {
             return None;
         }
 
         Some(Square {
-            inner: file * 9 + rank,
+            inner: file * size + rank,
+            size
         })
     }
 
     /// Creates a new instance of `Square` from SFEN formatted string.
     pub fn from_sfen(s: &str) -> Option<Self> {
+        Self::from_sfen_sized(s, 9)
+    }
+
+    pub fn from_sfen_mini(s: &str) -> Option<Self> {
+        Self::from_sfen_sized(s, 5)
+    }
+
+    fn from_sfen_sized(s: &str, size: u8) -> Option<Self> {
         let bytes: &[u8] = s.as_bytes();
 
         if bytes.len() != 2
@@ -63,37 +81,50 @@ impl Square {
         let rank = bytes[1] - ASCII_LOWER_A;
 
         debug_assert!(
-            file < 9 && rank < 9,
+            file < size && rank < size,
             "{s} parsed as (file: {file}, rank: {rank})"
         );
 
         Some(Square {
-            inner: file * 9 + rank,
+            inner: file * size + rank,
+            size
         })
     }
 
     /// Creates a new instance of `Square` with the given index value.
     pub fn from_index(index: u8) -> Option<Self> {
-        if index >= 81 {
+        Self::from_index_sized(index, 9)
+    }
+
+    pub fn from_index_mini(index: u8) -> Option<Self> {
+        Self::from_index_sized(index, 5)
+    }
+
+    fn from_index_sized(index: u8, size: u8) -> Option<Self> {
+        if index >= size * size {
             return None;
         }
 
-        Some(Square { inner: index })
+        Some(Square { inner: index, size })
     }
 
     /// Returns an iterator of all variants.
-    pub fn iter() -> SquareIter {
-        SquareIter { current: 0 }
+    pub fn iter(&self) -> SquareIter {
+        SquareIter { current: 0, size: self.size }
+    }
+
+    pub fn iter_sized(size: u8) -> SquareIter {
+        SquareIter { current: 0, size }
     }
 
     /// Returns a file of the square.
     pub fn file(self) -> u8 {
-        self.inner / 9
+        self.inner / self.size
     }
 
     /// Returns a rank of the square.
     pub fn rank(self) -> u8 {
-        self.inner % 9
+        self.inner % self.size
     }
 
     /// Returns a new `Square` instance by moving the file and the rank values.
@@ -113,13 +144,15 @@ impl Square {
     pub fn shift(self, df: i8, dr: i8) -> Option<Self> {
         let f = self.file() as i8 + df;
         let r = self.rank() as i8 + dr;
+        let s = self.size as i8;
 
-        if !(0..9).contains(&f) || !(0..9).contains(&r) {
+        if !(0..s).contains(&f) || !(0..s).contains(&r) {
             return None;
         }
 
         Some(Square {
-            inner: (f * 9 + r) as u8,
+            inner: (f * s + r) as u8,
+            size: self.size,
         })
     }
 
@@ -159,7 +192,7 @@ impl Square {
 impl fmt::Display for Square {
     fn fmt(&self, f: &mut fmt::Formatter) -> Result<(), fmt::Error> {
         debug_assert!(
-            self.file() < 9 && self.rank() < 9,
+            self.file() < self.size && self.rank() < self.size,
             "trying to stringify an invalid square: {self:?}"
         );
         write!(
@@ -176,15 +209,15 @@ pub mod consts {
 
     macro_rules! make_square {
         {0, $t:ident $($ts:ident)+} => {
-            pub const $t: Square = Square { inner: 0 };
+            pub const $t: Square = Square { inner: 0, size: 9 };
             make_square!{1, $($ts)*}
         };
         {$n:expr, $t:ident $($ts:ident)+} => {
-            pub const $t: Square = Square { inner: $n };
+            pub const $t: Square = Square { inner: $n, size: 9 };
             make_square!{($n + 1), $($ts)*}
         };
         {$n:expr, $t:ident} => {
-            pub const $t: Square = Square { inner: $n };
+            pub const $t: Square = Square { inner: $n, size: 9 };
         };
     }
 
@@ -205,6 +238,7 @@ pub mod consts {
 /// [`Square`]: struct.Square.html
 pub struct SquareIter {
     current: u8,
+    size: u8,
 }
 
 impl iter::Iterator for SquareIter {
@@ -212,14 +246,15 @@ impl iter::Iterator for SquareIter {
 
     fn next(&mut self) -> Option<Self::Item> {
         let cur = self.current;
+        let size = self.size;
 
-        if cur >= 81 {
+        if cur >= size * size {
             return None;
         }
 
         self.current += 1;
 
-        Some(Square { inner: cur })
+        Some(Square { inner: cur, size })
     }
 }
 
@@ -364,7 +399,7 @@ mod tests {
 
     #[test]
     fn consts() {
-        for (i, sq) in Square::iter().enumerate() {
+        for (i, sq) in Square::iter_sized(9).enumerate() {
             assert_eq!((i / 9) as u8, sq.file());
             assert_eq!((i % 9) as u8, sq.rank());
         }

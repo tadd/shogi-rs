@@ -15,7 +15,7 @@ fn bench_perft(c: &mut Criterion) {
 fn perft(pos: &Position) {
     let mut cnt = 0;
 
-    for sq in Square::iter() {
+    for sq in Square::iter_sized(9) {
         let pc = pos.piece_at(sq);
 
         if let Some(ref pc) = *pc {

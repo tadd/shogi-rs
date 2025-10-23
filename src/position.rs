@@ -104,6 +104,7 @@ impl fmt::Debug for PieceGrid {
 #[derive(Debug)]
 pub struct Position {
     board: PieceGrid,
+    size: u8,
     hand: Hand,
     ply: u16,
     side_to_move: Color,
@@ -438,7 +439,7 @@ impl Position {
 
         if pc.piece_type == PieceType::Pawn {
             // Nifu check.
-            for i in 0..9 {
+            for i in 0..self.size {
                 if let Some(fp) = *self.piece_at(Square::new(to.file(), i).unwrap()) {
                     if fp == pc {
                         return Err(MoveError::Nifu);
@@ -659,7 +660,7 @@ impl Position {
     }
 
     fn detect_repetition(&self) -> Result<(), MoveError> {
-        if self.sfen_history.len() < 9 {
+        if self.sfen_history.len() < self.size.into() {
             return Ok(());
         }
 
@@ -761,13 +762,14 @@ impl Position {
 
     fn parse_sfen_board(&mut self, s: &str) -> Result<(), SfenError> {
         let rows = s.split('/');
+        let sz = self.size as usize;
 
         self.occupied_bb = Bitboard::empty();
         self.color_bb = Default::default();
         self.type_bb = Default::default();
 
         for (i, row) in rows.enumerate() {
-            if i >= 9 {
+            if i >= sz {
                 return Err(SfenError::IllegalBoardState);
             }
 
@@ -782,11 +784,11 @@ impl Position {
                     n if n.is_ascii_digit() => {
                         if let Some(n) = n.to_digit(10) {
                             for _ in 0..n {
-                                if j >= 9 {
+                                if j >= sz {
                                     return Err(SfenError::IllegalBoardState);
                                 }
 
-                                let sq = Square::new(8 - j, i as u8).unwrap();
+                                let sq = Square::new((sz - 1 - j) as u8, i as u8).unwrap();
                                 self.set_piece(sq, None);
 
                                 j += 1;
@@ -807,7 +809,7 @@ impl Position {
                                 }
                             }
 
-                            let sq = Square::new(8 - j, i as u8).unwrap();
+                            let sq = Square::new((sz - 1 - j) as u8, i as u8).unwrap();
                             self.set_piece(sq, Some(piece));
                             self.occupied_bb |= sq;
                             self.color_bb[piece.color.index()] |= sq;
@@ -869,11 +871,12 @@ impl Position {
     }
 
     fn generate_sfen(&self) -> String {
-        let board = (0..9)
+        let sz = self.size;
+        let board = (0..sz)
             .map(|row| {
                 let mut s = String::new();
                 let mut num_spaces = 0;
-                for file in (0..9).rev() {
+                for file in (0..sz).rev() {
                     match *self.piece_at(Square::new(file, row).unwrap()) {
                         Some(pc) => {
                             if num_spaces > 0 {
@@ -941,6 +944,7 @@ impl Default for Position {
     fn default() -> Position {
         Position {
             side_to_move: Color::Black,
+            size: 9,
             board: PieceGrid([None; 81]),
             hand: Default::default(),
             ply: 1,
@@ -955,12 +959,19 @@ impl Default for Position {
 
 impl fmt::Display for Position {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        writeln!(f, "   9   8   7   6   5   4   3   2   1")?;
-        writeln!(f, "+---+---+---+---+---+---+---+---+---+")?;
+        let s = self.size;
+        for rank in 1..=s {
+            write!(f, "  {}", rank)?;
+        }
+        writeln!(f, "")?;
+        for _rank in 0..s {
+            write!(f, "+---")?;
+        }
+        writeln!(f, "+")?;
 
-        for row in 0..9 {
+        for row in 0..s {
             write!(f, "|")?;
-            for file in (0..9).rev() {
+            for file in (0..s).rev() {
                 if let Some(ref piece) = *self.piece_at(Square::new(file, row).unwrap()) {
                     write!(f, "{:>3}|", piece.to_string())?;
                 } else {
@@ -969,7 +980,10 @@ impl fmt::Display for Position {
             }
 
             writeln!(f, " {}", (('a' as usize + row as usize) as u8) as char)?;
-            writeln!(f, "+---+---+---+---+---+---+---+---+---+")?;
+            for _rank in 0..s {
+                write!(f, "+---")?;
+            }
+            writeln!(f, "+")?;
         }
 
         writeln!(
@@ -1163,7 +1177,7 @@ mod tests {
             .expect("failed to parse SFEN string");
 
         let mut sum = 0;
-        for sq in Square::iter() {
+        for sq in Square::iter_sized(9) {
             let pc = pos.piece_at(sq);
 
             if let Some(pc) = *pc {
